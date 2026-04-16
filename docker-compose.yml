@@ -1,0 +1,64 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      SENTINEL_API_KEY: change-me
+      SENTINEL_STORE_BACKEND: postgres
+      DATABASE_URL: postgresql://sentinel:sentinel@postgres:5432/sentinel
+      SENTINEL_EVENT_BACKEND: redis
+      REDIS_URL: redis://redis:6379/0
+      SENTINEL_EXECUTION_BACKEND: remote_runner
+      SENTINEL_RUNNER_URL: http://attack_runner:8100
+      SENTINEL_RUNTIME_MODE: stub
+    ports:
+      - "8000:8000"
+    depends_on:
+      - postgres
+      - redis
+      - attack_runner
+
+  attack_runner:
+    build:
+      context: .
+      dockerfile: attack_runner/Dockerfile
+    environment:
+      SENTINEL_RUNTIME_MODE: stub
+    depends_on:
+      - redis
+
+  vulnerable_target:
+    build:
+      context: .
+      dockerfile: vulnerable_target/Dockerfile
+    environment:
+      VULNERABLE_TARGET_MODE: stub
+    ports:
+      - "9000:9000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    environment:
+      SENTINEL_BACKEND_BASE_URL: http://backend:8000
+      SENTINEL_API_KEY: change-me
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: sentinel
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: sentinel
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"

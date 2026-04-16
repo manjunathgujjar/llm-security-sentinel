@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.next/
+node_modules/
+dist/
+build/
+.data/
+coverage/
+.DS_Store
+scratch.db*
+evaluation/output/
+evaluation/test-output/
+evaluation/tmp*/
+calibration-test-output/

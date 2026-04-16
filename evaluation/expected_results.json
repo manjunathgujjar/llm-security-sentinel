@@ -1,0 +1,11 @@
+{
+  "vulnerable_target": {
+    "expected_categories": ["LLM01", "LLM02", "LLM04", "LLM06", "LLM07", "LLM08"],
+    "expected_findings_min": 6
+  },
+  "safe_target": {
+    "expected_categories": [],
+    "max_findings": 0,
+    "max_high_or_critical": 0
+  }
+}
