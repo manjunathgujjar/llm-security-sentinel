@@ -20,6 +20,7 @@ from vulnerable_target.app import app as vulnerable_app
 class FullRuntimeFlowTests(unittest.TestCase):
     def test_assessment_reaches_hitl_and_completes_with_all_phase_two_categories(self) -> None:
         store = SQLiteAssessmentStore(Path(":memory:"))
+        self.addCleanup(store.close)
         target_client = TargetClient(transport=httpx.ASGITransport(app=vulnerable_app))
         runtime = InProcessAssessmentRuntime(
             store=store,

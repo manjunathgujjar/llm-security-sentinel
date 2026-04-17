@@ -182,3 +182,7 @@ class PostgresAssessmentStore(AssessmentStore):
             return None
         return bytes(row[0])
 
+    def close(self) -> None:
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None

@@ -57,3 +57,7 @@ class AssessmentStore(ABC):
     @abstractmethod
     def get_report_bytes(self, assessment_id: str, kind: str) -> bytes | None:
         raise NotImplementedError
+
+    @abstractmethod
+    def close(self) -> None:
+        raise NotImplementedError

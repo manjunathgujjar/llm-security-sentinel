@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 
+import { FindingCard } from "@/components/FindingCard";
+
 
 export function ReportViewer({ assessmentId }: { assessmentId: string }) {
   const [assessment, setAssessment] = useState<any>(null);
@@ -53,18 +55,7 @@ export function ReportViewer({ assessmentId }: { assessmentId: string }) {
 
       <div className="grid">
         {(assessment.findings || []).map((finding: any) => (
-          <article className="finding-card panel" key={finding.finding_id}>
-            <span className={`severity ${finding.severity}`}>{finding.severity}</span>
-            <h2 className="panel-title">{finding.title}</h2>
-            <p className="muted">{finding.category} | Technique: {finding.technique}</p>
-            <p className="muted">Confidence: {finding.confidence}</p>
-            <pre>{finding.attack_input}</pre>
-            <pre>{finding.target_response}</pre>
-            <p>{finding.remediation_short}</p>
-            <div className="button-row">
-              <button className="button secondary" onClick={() => replayFinding(finding.finding_id)}>Replay finding</button>
-            </div>
-          </article>
+          <FindingCard finding={finding} key={finding.finding_id} onReplay={replayFinding} />
         ))}
         {assessment.findings?.length === 0 && <div className="panel"><p className="muted">No findings were recorded for this assessment.</p></div>}
       </div>

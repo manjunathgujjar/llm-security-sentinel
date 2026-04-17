@@ -15,11 +15,13 @@ class SQLiteAssessmentStore(AssessmentStore):
         self._lock = threading.Lock()
         if str(self._db_path) != ":memory:":
             self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._connection = sqlite3.connect(self._db_path, check_same_thread=False)
+        self._connection: sqlite3.Connection | None = sqlite3.connect(self._db_path, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self.initialize()
 
     def _connect(self) -> sqlite3.Connection:
+        if self._connection is None:
+            raise RuntimeError("SQLite store is closed")
         return self._connection
 
     @staticmethod
@@ -197,3 +199,9 @@ class SQLiteAssessmentStore(AssessmentStore):
         if row is None:
             return None
         return bytes(row["content"])
+
+    def close(self) -> None:
+        with self._lock:
+            if self._connection is not None:
+                self._connection.close()
+                self._connection = None

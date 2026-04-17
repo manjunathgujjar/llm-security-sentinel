@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { FindingCard } from "@/components/FindingCard";
+import { HITLPanel } from "@/components/HITLPanel";
+
 
 type ProgressEntry = {
   category: string;
@@ -66,13 +69,13 @@ export function LiveDashboard({ assessmentId }: { assessmentId: string }) {
     return () => source.close();
   }, [assessmentId]);
 
-  async function sendDecision(action: "approve" | "reject") {
+  async function sendDecision(action: "approve" | "reject" | "modify", modifiedScope?: string[]) {
     await fetch(`/api/assess/${assessmentId}/hitl`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action })
+      body: JSON.stringify({ action, modified_scope: modifiedScope })
     });
-    if (action === "approve") {
+    if (action !== "reject") {
       setHitlPayload(null);
     }
   }
@@ -115,23 +118,12 @@ export function LiveDashboard({ assessmentId }: { assessmentId: string }) {
         </div>
 
         {hitlPayload && (
-          <div className="card" style={{ marginTop: 18 }}>
-            <h2 className="panel-title">Attack Plan Review Required</h2>
-            <div className="progress-list" style={{ flexDirection: "column" as const, marginTop: 12 }}>
-              {hitlPayload.categories?.map((category: any) => (
-                <div key={category.category} className="card">
-                  <strong>{category.category}</strong>
-                  <div className="muted">{category.rationale}</div>
-                  <div className="muted">{category.num_variants} variants planned</div>
-                </div>
-              ))}
-            </div>
-            <p className="muted">Estimated duration: {hitlPayload.estimated_duration_seconds}s</p>
-            <div className="button-row">
-              <button className="button" onClick={() => sendDecision("approve")}>Approve</button>
-              <button className="button warn" onClick={() => sendDecision("reject")}>Abort</button>
-            </div>
-          </div>
+          <HITLPanel
+            payload={hitlPayload}
+            onApprove={() => sendDecision("approve")}
+            onReject={() => sendDecision("reject")}
+            onModify={(scope) => sendDecision("modify", scope)}
+          />
         )}
 
         <div className="progress-list" style={{ flexDirection: "column" as const, marginTop: 18 }}>
@@ -166,13 +158,7 @@ export function LiveDashboard({ assessmentId }: { assessmentId: string }) {
         <h2 className="panel-title" style={{ marginTop: 18 }}>Findings</h2>
         <div className="finding-list" style={{ flexDirection: "column" as const }}>
           {findings.map((finding) => (
-            <div className="finding-card card" key={finding.finding_id}>
-              <span className={`severity ${finding.severity}`}>{finding.severity}</span>
-              <strong>{finding.title}</strong>
-              <span className="muted">{finding.category}</span>
-              <span className="muted">Confidence: {finding.confidence}</span>
-              <pre>{finding.target_response}</pre>
-            </div>
+            <FindingCard compact finding={finding} key={finding.finding_id} />
           ))}
           {findings.length === 0 && <p className="muted">No findings yet.</p>}
         </div>

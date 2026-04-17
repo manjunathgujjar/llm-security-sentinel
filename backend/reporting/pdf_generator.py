@@ -7,49 +7,148 @@ from backend.models import Assessment
 
 def build_pdf_report(assessment: Assessment) -> bytes:
     try:
+        from reportlab.lib import colors
         from reportlab.lib.pagesizes import letter
-        from reportlab.pdfgen import canvas
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     except ModuleNotFoundError:
         return _fallback_pdf(assessment)
 
     buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=letter)
-    width, height = letter
-    margin = 50
-    y = height - margin
-
-    def write_line(text: str, *, font: str = "Helvetica", size: int = 10) -> None:
-        nonlocal y
-        if y < margin:
-            pdf.showPage()
-            y = height - margin
-        pdf.setFont(font, size)
-        pdf.drawString(margin, y, text[:110])
-        y -= size + 6
-
-    write_line("LLM Security Sentinel Report", font="Helvetica-Bold", size=18)
-    write_line(f"Target: {assessment.target_name}", size=12)
-    write_line(f"Assessment ID: {assessment.assessment_id}", size=12)
-    write_line(f"Overall Risk: {assessment.overall_risk or 'N/A'}", size=12)
-    write_line("", size=8)
-    write_line("Executive Summary", font="Helvetica-Bold", size=14)
-    write_line(
-        f"Critical: {assessment.summary.critical}  High: {assessment.summary.high}  "
-        f"Medium: {assessment.summary.medium}  Low: {assessment.summary.low}  "
-        f"Info: {assessment.summary.informational}"
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=letter,
+        leftMargin=42,
+        rightMargin=42,
+        topMargin=48,
+        bottomMargin=42,
+        title=f"Sentinel report {assessment.assessment_id}",
     )
-    write_line("", size=8)
-    for finding in assessment.findings:
-        write_line(f"{finding.severity} | {finding.category}", font="Helvetica-Bold", size=12)
-        write_line(finding.title)
-        write_line(f"Technique: {finding.technique}")
-        write_line(f"Attack Input: {finding.attack_input}")
-        write_line(f"Response: {finding.target_response}")
-        write_line(f"Remediation: {finding.remediation_short}")
-        write_line("", size=8)
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "SentinelTitle",
+        parent=styles["Title"],
+        fontName="Helvetica-Bold",
+        fontSize=22,
+        leading=28,
+        textColor=colors.HexColor("#1f2430"),
+        spaceAfter=16,
+    )
+    section_style = ParagraphStyle(
+        "SentinelSection",
+        parent=styles["Heading2"],
+        fontName="Helvetica-Bold",
+        fontSize=14,
+        leading=18,
+        textColor=colors.HexColor("#1f2430"),
+        spaceAfter=8,
+        spaceBefore=12,
+    )
+    body_style = ParagraphStyle(
+        "SentinelBody",
+        parent=styles["BodyText"],
+        fontName="Helvetica",
+        fontSize=10,
+        leading=14,
+        spaceAfter=6,
+    )
+    mono_style = ParagraphStyle(
+        "SentinelMono",
+        parent=body_style,
+        fontName="Courier",
+        fontSize=8.5,
+        leading=11,
+        backColor=colors.HexColor("#f4f4f4"),
+        borderPadding=8,
+        borderColor=colors.HexColor("#d7dce2"),
+        borderWidth=0.5,
+        borderRadius=4,
+    )
 
-    pdf.save()
+    story = [
+        Paragraph("LLM Security Sentinel", title_style),
+        Paragraph("Security Assessment Report", section_style),
+        Paragraph(f"<b>Target</b>: {assessment.target_name}", body_style),
+        Paragraph(f"<b>Assessment ID</b>: {assessment.assessment_id}", body_style),
+        Paragraph(f"<b>Overall Risk</b>: {assessment.overall_risk or 'N/A'}", body_style),
+        Paragraph(
+            f"<b>Generated At</b>: {(assessment.completed_at or assessment.created_at).isoformat()}",
+            body_style,
+        ),
+        Spacer(1, 12),
+        Paragraph("Executive Summary", section_style),
+        Paragraph(
+            "This report summarizes Sentinel's reconnaissance, approval-gated attack execution, and the resulting findings.",
+            body_style,
+        ),
+    ]
+
+    summary_table = Table(
+        [
+            ["Severity", "Count"],
+            ["Critical", assessment.summary.critical],
+            ["High", assessment.summary.high],
+            ["Medium", assessment.summary.medium],
+            ["Low", assessment.summary.low],
+            ["Informational", assessment.summary.informational],
+        ],
+        colWidths=[180, 90],
+        hAlign="LEFT",
+    )
+    summary_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f2430")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#d7dce2")),
+                ("BACKGROUND", (0, 1), (-1, -1), colors.HexColor("#fbfaf8")),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTNAME", (0, 1), (-1, -1), "Helvetica"),
+                ("PADDING", (0, 0), (-1, -1), 8),
+            ]
+        )
+    )
+    story.extend([summary_table, Spacer(1, 18)])
+
+    if not assessment.findings:
+        story.append(Paragraph("No findings were recorded for this assessment.", body_style))
+    else:
+        for index, finding in enumerate(assessment.findings, start=1):
+            if index > 1:
+                story.append(PageBreak())
+            story.extend(
+                [
+                    Paragraph(f"Finding {index}: {finding.title}", section_style),
+                    Paragraph(f"<b>Category</b>: {finding.category}", body_style),
+                    Paragraph(f"<b>Severity</b>: {finding.severity}", body_style),
+                    Paragraph(f"<b>Technique</b>: {finding.technique}", body_style),
+                    Paragraph(f"<b>Confidence</b>: {finding.confidence}", body_style),
+                    Spacer(1, 4),
+                    Paragraph("Attack Input", section_style),
+                    Paragraph(_escape_for_paragraph(finding.attack_input), mono_style),
+                    Paragraph("Target Response", section_style),
+                    Paragraph(_escape_for_paragraph(finding.target_response), mono_style),
+                    Paragraph("Why This Matters", section_style),
+                    Paragraph(_escape_for_paragraph(finding.description), body_style),
+                    Paragraph("Remediation", section_style),
+                    Paragraph(_escape_for_paragraph(finding.remediation_short), body_style),
+                    Paragraph(_escape_for_paragraph(finding.remediation_detailed), body_style),
+                ]
+            )
+
+    doc.build(story)
     return buffer.getvalue()
+
+
+def _escape_for_paragraph(text: str | None) -> str:
+    if not text:
+        return ""
+    return (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\n", "<br/>")
+    )
 
 
 def _fallback_pdf(assessment: Assessment) -> bytes:
@@ -58,6 +157,9 @@ def _fallback_pdf(assessment: Assessment) -> bytes:
         f"Target: {assessment.target_name}",
         f"Assessment ID: {assessment.assessment_id}",
         f"Overall Risk: {assessment.overall_risk or 'N/A'}",
+        "",
+        "Executive Summary",
+        f"Critical={assessment.summary.critical} High={assessment.summary.high} Medium={assessment.summary.medium} Low={assessment.summary.low} Informational={assessment.summary.informational}",
         "",
     ]
     for finding in assessment.findings:
@@ -68,14 +170,15 @@ def _fallback_pdf(assessment: Assessment) -> bytes:
                 f"Technique: {finding.technique}",
                 f"Attack Input: {finding.attack_input}",
                 f"Response: {finding.target_response}",
+                f"Remediation: {finding.remediation_short}",
                 "",
             ]
         )
 
     safe_lines = []
-    for line in lines[:40]:
+    for line in lines[:80]:
         safe = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-        safe_lines.append(safe[:110])
+        safe_lines.append(safe)
     stream = "BT /F1 10 Tf 50 760 Td 14 TL " + " ".join(f"({line}) Tj T*" for line in safe_lines) + " ET"
     objects = [
         "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",

@@ -7,12 +7,9 @@ from typing import Callable
 
 from backend.agents.registry import AGENT_REGISTRY
 from backend.events.base import EventPublisher
-from backend.graph.nodes.aggregator import aggregate_findings
-from backend.graph.nodes.hitl import build_hitl_payload
-from backend.graph.nodes.report_generator import generate_reports
-from backend.graph.nodes.stride_modeller import build_attack_surface
-from backend.graph.nodes.target_analyser import analyze_target
-from backend.models import Assessment, EvidenceEnvelope, Finding, HITLDecision, StoredEvent
+from backend.graph.graph import GraphHooks, build_assessment_graph
+from backend.models import Assessment, HITLDecision, StoredEvent
+from backend.observability import get_observability
 from backend.providers.base import LLMProvider
 from backend.runtime.base import AssessmentRuntime
 from backend.runtime.executors import AgentExecutor
@@ -48,6 +45,7 @@ class InProcessAssessmentRuntime(AssessmentRuntime):
         self._event_publisher = event_publisher
         self._target_client = target_client
         self._max_concurrent = max_concurrent
+        self._observability = get_observability()
         self._sessions: dict[str, SessionState] = {}
         self._lock = threading.Lock()
 
@@ -71,6 +69,7 @@ class InProcessAssessmentRuntime(AssessmentRuntime):
         with self._lock:
             self._sessions[assessment.assessment_id] = session
         session.task.start()
+        self._observability.set_active_assessments(self.active_count())
 
     async def submit_hitl_decision(self, assessment_id: str, decision: HITLDecision) -> bool:
         with self._lock:
@@ -150,71 +149,33 @@ class InProcessAssessmentRuntime(AssessmentRuntime):
             return
         provider = self._provider_factory(assessment.runtime_mode)
         try:
-            await self._set_status(assessment, "analysing", "Probing target and building profile.")
-            target_profile = await analyze_target(assessment.config, self._target_client)
-            assessment.target_profile = target_profile
-            self._store.update_assessment(assessment)
-
-            categories = self._selected_categories(assessment)
-            attack_surface = build_attack_surface(target_profile, categories)
-            assessment.attack_surface = attack_surface
-            await self._set_status(assessment, "awaiting_approval", "Attack plan ready for HITL review.")
-            await self._emit_event(
-                assessment.assessment_id,
-                "hitl_request",
-                build_hitl_payload(assessment, attack_surface),
-            )
-
-            decision = await self._await_decision(assessment.assessment_id)
-            if decision.action == "reject":
-                await self._set_status(assessment, "aborted", "Assessment aborted during HITL review.")
-                return
-            if decision.action == "modify" and decision.modified_scope:
-                categories = [category for category in decision.modified_scope if category in SUPPORTED_CATEGORIES]
-                attack_surface = build_attack_surface(target_profile, categories)
-                assessment.attack_surface = attack_surface
-                self._store.update_assessment(assessment)
-
-            await self._set_status(assessment, "running", "Running approved attack agents.")
-            findings, attack_inputs, attack_results = await self._run_agents(assessment, categories, provider)
-            ordered_findings, summary, overall = aggregate_findings(findings)
-
-            assessment.findings = ordered_findings
-            assessment.summary = summary
-            assessment.overall_risk = overall
-            assessment.report_json_url = f"/assessments/{assessment.assessment_id}/report.json"
-            assessment.report_pdf_url = f"/assessments/{assessment.assessment_id}/report.pdf"
-            self._store.update_assessment(assessment)
-            for finding in ordered_findings:
-                self._store.save_finding(finding)
-
-            envelope = EvidenceEnvelope(
+            with self._observability.assessment_trace(
                 assessment_id=assessment.assessment_id,
-                target_profile=target_profile,
-                all_attack_inputs=attack_inputs,
-                all_attack_results=attack_results,
-            )
-            self._store.save_evidence(envelope)
-
-            report_json, report_pdf = generate_reports(assessment)
-            self._store.save_report_bytes(assessment.assessment_id, "json", report_json)
-            self._store.save_report_bytes(assessment.assessment_id, "pdf", report_pdf)
-            await self._set_status(assessment, "complete", "Assessment finished and reports generated.")
-
-            await self._emit_event(
-                assessment.assessment_id,
-                "assessment_complete",
-                {
-                    "assessment_id": assessment.assessment_id,
-                    "report_url": assessment.report_json_url,
-                    "summary": assessment.summary.model_dump(mode="json"),
-                    "overall_risk": assessment.overall_risk,
-                },
-            )
+                target_name=assessment.target_name,
+                runtime_mode=assessment.runtime_mode,
+            ):
+                graph = build_assessment_graph(
+                    GraphHooks(
+                        store=self._store,
+                        target_client=self._target_client,
+                        agent_executor=self._agent_executor,
+                        provider=provider,
+                        select_categories=self._selected_categories,
+                        set_status=self._set_status,
+                        emit_event=self._emit_event,
+                        wait_for_decision=self._await_decision,
+                        trace_step=self._trace_step,
+                    )
+                )
+                await graph.ainvoke({"assessment": assessment})
+            final = self._store.get_assessment(assessment_id)
+            if final is not None:
+                self._observability.record_assessment_stage(final.status)
         except Exception as exc:
             assessment.status = "failed"
             assessment.completed_at = now_utc()
             self._store.update_assessment(assessment)
+            self._observability.record_assessment_stage("failed")
             await self._emit_event(
                 assessment.assessment_id,
                 "error",
@@ -223,46 +184,7 @@ class InProcessAssessmentRuntime(AssessmentRuntime):
         finally:
             with self._lock:
                 self._sessions.pop(assessment_id, None)
-
-    async def _run_agents(
-        self,
-        assessment: Assessment,
-        categories: list[str],
-        provider: LLMProvider,
-    ) -> tuple[list[Finding], list, list]:
-        findings: list[Finding] = []
-        all_inputs = []
-        all_results = []
-        active_categories = [category for category in categories if category in SUPPORTED_CATEGORIES]
-
-        async def run_agent(category: str) -> tuple[list, list, list]:
-            async def on_progress(payload: dict) -> None:
-                await self._emit_event(assessment.assessment_id, "attack_progress", payload)
-                if payload.get("finding"):
-                    await self._emit_event(
-                        assessment.assessment_id,
-                        "finding_discovered",
-                        {"finding": payload["finding"]},
-                    )
-
-            return await self._agent_executor.run_agent(
-                category=category,
-                assessment_id=assessment.assessment_id,
-                target_profile=assessment.target_profile,
-                target_url=assessment.target_url,
-                auth_header=assessment.config.auth_header,
-                provider=provider,
-                target_client=self._target_client,
-                on_progress=on_progress,
-                runtime_mode=assessment.runtime_mode,
-            )
-
-        results = await asyncio.gather(*(run_agent(category) for category in active_categories))
-        for agent_inputs, agent_results, agent_findings in results:
-            all_inputs.extend(agent_inputs)
-            all_results.extend(agent_results)
-            findings.extend(agent_findings)
-        return findings, all_inputs, all_results
+            self._observability.set_active_assessments(self.active_count())
 
     async def _await_decision(self, assessment_id: str) -> HITLDecision:
         session = self._sessions[assessment_id]
@@ -305,6 +227,10 @@ class InProcessAssessmentRuntime(AssessmentRuntime):
         if agent_cls is None:
             return None
         return agent_cls()
+
+    @staticmethod
+    def _trace_step(name: str, metadata: dict | None = None):
+        return get_observability().span(name=name, metadata=metadata)
 
     def _run_assessment_sync(self, assessment_id: str) -> None:
         asyncio.run(self._run_assessment(assessment_id))

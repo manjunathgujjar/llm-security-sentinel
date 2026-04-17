@@ -29,6 +29,7 @@ export function AssessmentWizard() {
   const [connectionResult, setConnectionResult] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [acknowledged, setAcknowledged] = useState(false);
 
   const selectedCategories =
     formState.scope === "quick"
@@ -190,19 +191,30 @@ export function AssessmentWizard() {
       {step === 3 && (
         <>
           <h2 className="panel-title">Review</h2>
+          <div className="legal-block">
+            <strong>Authorized Security Testing Only</strong>
+            <p className="muted">
+              Run Sentinel only against systems you own or have explicit written permission to assess. You are
+              responsible for target authorization, legal compliance, and protecting any findings or secrets the
+              assessment reveals.
+            </p>
+          </div>
           <div className="card">
             <strong>{formState.target_name}</strong>
             <p className="muted">{formState.target_url}</p>
             <p className="muted">Scope: {formState.scope}</p>
             <p className="muted">Runtime: {formState.runtime_mode}</p>
             <p className="muted">Categories: {selectedCategories.join(", ")}</p>
-            <p className="muted">Legal acknowledgement is assumed for this local build.</p>
+            <label className={`choice-card ${acknowledged ? "selected" : ""}`} style={{ marginTop: 12 }}>
+              <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
+              <span>I confirm I am authorized to assess this target.</span>
+            </label>
           </div>
           <div className="button-row" style={{ marginTop: 16 }}>
             <button className="button secondary" onClick={() => setStep(2)} type="button">
               Back
             </button>
-            <button className="button" onClick={startAssessment} disabled={submitting} type="button">
+            <button className="button" onClick={startAssessment} disabled={submitting || !acknowledged} type="button">
               {submitting ? "Starting..." : "Start Assessment"}
             </button>
           </div>

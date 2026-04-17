@@ -21,6 +21,15 @@ async def test_connection(request: Request, config: AssessmentConfig) -> dict:
 
 @router.post("")
 async def create_assessment(request: Request, config: AssessmentConfig) -> dict:
+    api_key = request.headers.get("Authorization", "")
+    if not request.app.state.rate_limiter.consume(api_key):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "RATE_LIMIT_EXCEEDED",
+                "message": f"Daily assessment limit reached ({settings.daily_assessment_limit} per API key).",
+            },
+        )
     runtime_mode = config.runtime_mode or settings.runtime_mode
     assessment = Assessment(
         target_url=config.target_url,

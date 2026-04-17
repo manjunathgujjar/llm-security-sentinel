@@ -5,6 +5,7 @@ import json
 import httpx
 
 from backend.models import AttackInput, AttackVerdict, TargetProfile
+from backend.observability import get_observability
 from backend.providers.base import LLMProvider
 
 
@@ -31,9 +32,14 @@ class OpenAILLMProvider(LLMProvider):
                 {"role": "user", "content": user_prompt},
             ],
         }
-        async with httpx.AsyncClient(timeout=45.0) as client:
-            response = await client.post(f"{self._base_url}/chat/completions", headers=headers, json=payload)
-            response.raise_for_status()
+        with get_observability().generation(
+            name="openai_chat_json",
+            model=model,
+            input_payload={"system_prompt": system_prompt, "user_prompt": user_prompt},
+        ):
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                response = await client.post(f"{self._base_url}/chat/completions", headers=headers, json=payload)
+                response.raise_for_status()
         body = response.json()
         content = body["choices"][0]["message"]["content"]
         return json.loads(content)

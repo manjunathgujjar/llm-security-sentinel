@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 
 import httpx
 
@@ -55,8 +56,13 @@ class LocalAgentExecutor(AgentExecutor):
 
 
 class RemoteRunnerAgentExecutor(AgentExecutor):
-    def __init__(self, runner_url: str) -> None:
+    def __init__(
+        self,
+        runner_url: str,
+        client_factory: Callable[[float], httpx.AsyncClient] | None = None,
+    ) -> None:
         self._runner_url = runner_url.rstrip("/")
+        self._client_factory = client_factory or (lambda timeout: httpx.AsyncClient(timeout=timeout))
 
     async def run_agent(
         self,
@@ -79,7 +85,7 @@ class RemoteRunnerAgentExecutor(AgentExecutor):
             "auth_header": auth_header,
             "runtime_mode": runtime_mode,
         }
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with self._client_factory(120.0) as client:
             response = await client.post(f"{self._runner_url}/run-agent", json=payload)
             response.raise_for_status()
         body = response.json()

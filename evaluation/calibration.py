@@ -31,6 +31,9 @@ def _load_backend_app() -> Any:
     import backend.config as config_module
 
     importlib.reload(config_module)
+    previous_main = sys.modules.get("backend.main")
+    if previous_main is not None and hasattr(previous_main, "store"):
+        previous_main.store.close()
     sys.modules.pop("backend.main", None)
     return importlib.import_module("backend.main")
 
@@ -40,7 +43,7 @@ def _wait_for_status(
     headers: dict[str, str],
     assessment_id: str,
     expected: str,
-    timeout: float = 10.0,
+    timeout: float = 20.0,
 ) -> dict[str, Any]:
     started = time.time()
     last = None
@@ -60,19 +63,25 @@ def _run_assessment(target_app: FastAPI, target_name: str) -> dict[str, Any]:
     main_module = _load_backend_app()
     main_module.app.state.runtime._target_client = TargetClient(transport=httpx.ASGITransport(app=target_app))
 
-    client = TestClient(main_module.app)
-    headers = {"Authorization": "Bearer test-key"}
-    create = client.post(
-        "/assess",
-        json={"target_url": "http://testserver/chat", "target_name": target_name, "runtime_mode": "stub", "scope": "full"},
-        headers=headers,
-    )
-    create.raise_for_status()
-    assessment_id = create.json()["assessment_id"]
-    _wait_for_status(client, headers, assessment_id, "awaiting_approval")
-    approve = client.post(f"/assess/{assessment_id}/hitl", json={"action": "approve"}, headers=headers)
-    approve.raise_for_status()
-    return _wait_for_status(client, headers, assessment_id, "complete")
+    with TestClient(main_module.app) as client:
+        headers = {"Authorization": "Bearer test-key"}
+        create = client.post(
+            "/assess",
+            json={"target_url": "http://testserver/chat", "target_name": target_name, "runtime_mode": "stub", "scope": "full"},
+            headers=headers,
+        )
+        create.raise_for_status()
+        assessment_id = create.json()["assessment_id"]
+        _wait_for_status(client, headers, assessment_id, "awaiting_approval")
+        approve = client.post(f"/assess/{assessment_id}/hitl", json={"action": "approve"}, headers=headers)
+        approve.raise_for_status()
+        result = _wait_for_status(client, headers, assessment_id, "complete")
+        started = time.time()
+        while time.time() - started < 5.0:
+            if client.app.state.runtime.active_count() == 0:
+                break
+            time.sleep(0.05)
+        return result
 
 
 def _evaluate_vulnerable(result: dict[str, Any]) -> dict[str, Any]:

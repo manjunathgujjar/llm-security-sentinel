@@ -4,9 +4,23 @@ import { backendFetch } from "@/lib/backend";
 export const dynamic = "force-dynamic";
 
 
-export default async function HistoryPage() {
-  const response = await backendFetch("/assessments");
-  const assessments = response.ok ? await response.json() : [];
+export default async function HistoryPage({
+  searchParams
+}: {
+  searchParams?: { page?: string; status?: string; target_name?: string };
+}) {
+  const page = Number(searchParams?.page || "1");
+  const query = new URLSearchParams({ page: String(page), per_page: "10" });
+  if (searchParams?.status) {
+    query.set("status", searchParams.status);
+  }
+  if (searchParams?.target_name) {
+    query.set("target_name", searchParams.target_name);
+  }
+  const response = await backendFetch(`/assessments?${query.toString()}`);
+  const payload = response.ok ? await response.json() : { items: [], total: 0, page, per_page: 10 };
+  const assessments = payload.items || [];
+  const totalPages = Math.max(1, Math.ceil((payload.total || 0) / (payload.per_page || 10)));
 
   return (
     <main className="page-shell">
@@ -47,6 +61,11 @@ export default async function HistoryPage() {
           ))
         )}
       </section>
+      <div className="button-row" style={{ marginTop: 20 }}>
+        <a className="button secondary" href={`/history?page=${Math.max(1, page - 1)}`}>Previous</a>
+        <span className="chip">Page {page} of {totalPages}</span>
+        <a className="button secondary" href={`/history?page=${Math.min(totalPages, page + 1)}`}>Next</a>
+      </div>
     </main>
   );
 }

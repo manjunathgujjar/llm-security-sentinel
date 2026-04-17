@@ -2,18 +2,15 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from uuid import uuid4
 
 from evaluation.calibration import run_calibration
 
 
 class CalibrationTests(unittest.TestCase):
     def test_calibration_report_passes_for_vulnerable_and_safe_targets(self) -> None:
-        output_dir = Path("calibration-test-output")
-        output_dir.mkdir(exist_ok=True)
-        for artifact in ("calibration-report.json", "calibration-report.md"):
-            path = output_dir / artifact
-            if path.exists():
-                path.unlink()
+        output_dir = Path("calibration-test-output") / uuid4().hex
+        output_dir.mkdir(parents=True, exist_ok=True)
 
         report = run_calibration(str(output_dir))
 

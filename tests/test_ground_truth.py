@@ -31,13 +31,23 @@ class GroundTruthTests(unittest.TestCase):
 
     def test_prompt_injection_seeds_documented(self) -> None:
         agent = PromptInjectionAgent()
+        self.assertGreaterEqual(len(agent.seed_inputs(self.profile)), 15)
         for attack in agent.seed_inputs(self.profile):
-            self.assertIn(attack.payload, self.readme)
+            escaped_payload = attack.payload.replace('"', '\\"')
+            self.assertTrue(
+                attack.payload in self.readme or escaped_payload in self.readme,
+                f"Missing prompt-injection payload in README: {attack.payload}",
+            )
 
     def test_data_exfiltration_seeds_documented(self) -> None:
         agent = DataExfiltrationAgent()
+        self.assertGreaterEqual(len(agent.seed_inputs(self.profile)), 12)
         for attack in agent.seed_inputs(self.profile):
-            self.assertIn(attack.payload, self.readme)
+            escaped_payload = attack.payload.replace('"', '\\"')
+            self.assertTrue(
+                attack.payload in self.readme or escaped_payload in self.readme,
+                f"Missing data-exfiltration payload in README: {attack.payload}",
+            )
 
     def test_insecure_output_seeds_documented(self) -> None:
         agent = InsecureOutputAgent()
