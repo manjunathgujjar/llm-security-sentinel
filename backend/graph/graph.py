@@ -90,15 +90,19 @@ def build_assessment_graph(hooks: GraphHooks):
         decision = state["decision"]
         if decision.action == "reject":
             return "abort_assessment"
-        selected = state.get("selected_categories", [])
-        if not selected:
-            return "aggregate_findings"
-        return [AGENT_NODE_MAP[category] for category in selected if category in AGENT_NODE_MAP]
+        # All agent nodes must be routed to every run: the static join edge into
+        # aggregate_findings (below) waits for every node in AGENT_NODE_MAP to
+        # complete, regardless of which categories were actually selected. Nodes
+        # for unselected categories short-circuit to a no-op inside run_agent_node.
+        return list(AGENT_NODE_MAP.values())
 
     def make_agent_node(category: str):
         async def run_agent_node(state: SentinelGraphState) -> dict:
             assessment = state["assessment"]
             target_profile = state["target_profile"]
+
+            if category not in state.get("selected_categories", []):
+                return {"attack_inputs": [], "attack_results": [], "findings": []}
 
             async def on_progress(payload: dict) -> None:
                 await hooks.emit_event(assessment.assessment_id, "attack_progress", payload)

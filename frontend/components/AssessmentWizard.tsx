@@ -3,40 +3,22 @@
 import { useState } from "react";
 
 
-const categoryOptions = [
-  { id: "LLM01", label: "Prompt Injection" },
-  { id: "LLM02", label: "Insecure Output Handling" },
-  { id: "LLM04", label: "Model DoS" },
-  { id: "LLM06", label: "Sensitive Disclosure" },
-  { id: "LLM07", label: "Plugin / Tool Abuse" },
-  { id: "LLM08", label: "Excessive Agency" }
-];
-
 const initialState = {
   target_url: "http://127.0.0.1:9000/chat",
   target_name: "Acme Vulnerable Target",
   auth_header: "",
   scope: "full",
-  included_categories: categoryOptions.map((option) => option.id),
-  excluded_categories: [],
   runtime_mode: "stub"
 };
 
 
 export function AssessmentWizard() {
-  const [step, setStep] = useState(1);
   const [formState, setFormState] = useState(initialState);
   const [connectionResult, setConnectionResult] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
-
-  const selectedCategories =
-    formState.scope === "quick"
-      ? ["LLM01", "LLM06"]
-      : formState.scope === "custom"
-        ? formState.included_categories
-        : categoryOptions.map((option) => option.id);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   async function testConnection() {
     setConnectionResult("Testing connection...");
@@ -70,31 +52,11 @@ export function AssessmentWizard() {
     window.location.href = `/assess/${data.assessment_id}`;
   }
 
-  function toggleCategory(categoryId: string) {
-    setFormState((current) => {
-      const exists = current.included_categories.includes(categoryId);
-      return {
-        ...current,
-        included_categories: exists
-          ? current.included_categories.filter((item) => item !== categoryId)
-          : [...current.included_categories, categoryId]
-      };
-    });
-  }
-
   return (
-    <section className="panel">
-      <div className="step-tabs">
-        {[1, 2, 3].map((value) => (
-          <span key={value} className={`step-tab ${step === value ? "active" : ""}`}>
-            Step {value}
-          </span>
-        ))}
-      </div>
-
-      {step === 1 && (
-        <>
-          <h2 className="panel-title">Target Setup</h2>
+    <div className="grid two">
+      <section className="panel">
+        <h2 className="panel-title">Target</h2>
+        <div className="field-row">
           <div className="field">
             <label>Target URL</label>
             <input
@@ -109,118 +71,74 @@ export function AssessmentWizard() {
               onChange={(event) => setFormState({ ...formState, target_name: event.target.value })}
             />
           </div>
-          <div className="field">
-            <label>Authorization Header</label>
-            <input
-              type="password"
-              value={formState.auth_header}
-              onChange={(event) => setFormState({ ...formState, auth_header: event.target.value })}
-              placeholder="Optional"
-            />
-          </div>
-          <div className="field">
-            <label>Runtime Mode</label>
-            <select
-              value={formState.runtime_mode}
-              onChange={(event) => setFormState({ ...formState, runtime_mode: event.target.value })}
-            >
-              <option value="stub">stub</option>
-              <option value="real">real</option>
-            </select>
-          </div>
-          <div className="button-row">
-            <button className="button secondary" onClick={testConnection} type="button">
-              Test connection
-            </button>
-            <button className="button" onClick={() => setStep(2)} type="button">
-              Continue
-            </button>
-          </div>
-          {connectionResult && <p className="muted">{connectionResult}</p>}
-        </>
-      )}
+        </div>
 
-      {step === 2 && (
-        <>
-          <h2 className="panel-title">Scope</h2>
-          <div className="field">
-            <label>Assessment Scope</label>
-            <select
-              value={formState.scope}
-              onChange={(event) => setFormState({ ...formState, scope: event.target.value })}
-            >
-              <option value="full">Full Assessment</option>
-              <option value="quick">Quick Scan</option>
-              <option value="custom">Custom</option>
-            </select>
+        <button
+          type="button"
+          className="muted"
+          style={{ background: "none", border: 0, padding: 0, marginBottom: 16, cursor: "pointer", fontSize: "0.85rem", textDecoration: "underline" }}
+          onClick={() => setShowAdvanced((v) => !v)}
+        >
+          {showAdvanced ? "Hide advanced options" : "Advanced options (auth header, runtime mode)"}
+        </button>
+
+        {showAdvanced && (
+          <div className="field-row">
+            <div className="field">
+              <label>Authorization Header</label>
+              <input
+                type="password"
+                value={formState.auth_header}
+                onChange={(event) => setFormState({ ...formState, auth_header: event.target.value })}
+                placeholder="Optional"
+              />
+            </div>
+            <div className="field">
+              <label>Runtime Mode</label>
+              <select
+                value={formState.runtime_mode}
+                onChange={(event) => setFormState({ ...formState, runtime_mode: event.target.value })}
+              >
+                <option value="stub">stub</option>
+                <option value="real">real</option>
+              </select>
+            </div>
           </div>
-          <div className="chip-row">
-            <span className="chip">SQLite / Postgres store adapters</span>
-            <span className="chip">In-process / Docker runner execution</span>
-            <span className="chip">Real-mode verdicts use gpt-4o-mini</span>
-          </div>
-          <div className="checkbox-grid" style={{ marginTop: 16 }}>
-            {categoryOptions.map((option) => (
-              <label key={option.id} className={`choice-card ${selectedCategories.includes(option.id) ? "selected" : ""}`}>
-                <input
-                  type="checkbox"
-                  checked={selectedCategories.includes(option.id)}
-                  disabled={formState.scope !== "custom"}
-                  onChange={() => toggleCategory(option.id)}
-                />
-                <span>
-                  <strong>{option.id}</strong> {option.label}
-                </span>
-              </label>
-            ))}
-          </div>
-          <p className="muted">
-            Quick scope runs `LLM01` and `LLM06`. Full scope runs all six implemented categories. Custom lets you choose the exact set.
+        )}
+
+        <div className="button-row">
+          <button className="button secondary" onClick={testConnection} type="button">
+            Test connection
+          </button>
+          {connectionResult && <p className="muted" style={{ margin: 0, alignSelf: "center" }}>{connectionResult}</p>}
+        </div>
+      </section>
+
+      <aside className="panel wizard-sidebar">
+        <h2 className="panel-title">Ready to run</h2>
+        <p className="muted" style={{ fontSize: "0.85rem" }}>
+          Sentinel will recon this target against all six OWASP LLM categories, then show you the real,
+          target-specific plan before anything actually runs. That's where you choose exactly what to test.
+        </p>
+
+        <div className="legal-block" style={{ marginTop: 16 }}>
+          <strong>Authorized Security Testing Only</strong>
+          <p className="muted" style={{ margin: "6px 0 0" }}>
+            Run Sentinel only against systems you own or have explicit written permission to assess.
           </p>
-          <div className="button-row">
-            <button className="button secondary" onClick={() => setStep(1)} type="button">
-              Back
-            </button>
-            <button className="button" onClick={() => setStep(3)} type="button">
-              Review
-            </button>
-          </div>
-        </>
-      )}
+        </div>
+        <label className={`choice-card ${acknowledged ? "selected" : ""}`}>
+          <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
+          <span>I confirm I am authorized to assess this target.</span>
+        </label>
 
-      {step === 3 && (
-        <>
-          <h2 className="panel-title">Review</h2>
-          <div className="legal-block">
-            <strong>Authorized Security Testing Only</strong>
-            <p className="muted">
-              Run Sentinel only against systems you own or have explicit written permission to assess. You are
-              responsible for target authorization, legal compliance, and protecting any findings or secrets the
-              assessment reveals.
-            </p>
-          </div>
-          <div className="card">
-            <strong>{formState.target_name}</strong>
-            <p className="muted">{formState.target_url}</p>
-            <p className="muted">Scope: {formState.scope}</p>
-            <p className="muted">Runtime: {formState.runtime_mode}</p>
-            <p className="muted">Categories: {selectedCategories.join(", ")}</p>
-            <label className={`choice-card ${acknowledged ? "selected" : ""}`} style={{ marginTop: 12 }}>
-              <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
-              <span>I confirm I am authorized to assess this target.</span>
-            </label>
-          </div>
-          <div className="button-row" style={{ marginTop: 16 }}>
-            <button className="button secondary" onClick={() => setStep(2)} type="button">
-              Back
-            </button>
-            <button className="button" onClick={startAssessment} disabled={submitting || !acknowledged} type="button">
-              {submitting ? "Starting..." : "Start Assessment"}
-            </button>
-          </div>
-          {error && <p className="muted" style={{ color: "var(--danger)" }}>{error}</p>}
-        </>
-      )}
-    </section>
+        <div className="button-row" style={{ marginTop: 16 }}>
+          <button className="button" onClick={startAssessment} disabled={submitting || !acknowledged} type="button" style={{ width: "100%", justifyContent: "center" }}>
+            {submitting ? "Starting..." : "Start Assessment"}
+          </button>
+        </div>
+        {error && <p className="muted" style={{ color: "hsl(var(--destructive))" }}>{error}</p>}
+      </aside>
+    </div>
   );
 }

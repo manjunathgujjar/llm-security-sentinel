@@ -1,27 +1,34 @@
 import "./globals.css";
 
 import type { Metadata } from "next";
+import { IBM_Plex_Mono, Sora } from "next/font/google";
+
+import { SiteNav } from "@/components/SiteNav";
+
+const sora = Sora({
+  subsets: ["latin"],
+  variable: "--font-sora",
+  weight: ["300", "400", "500", "600", "700"],
+});
+
+const monoFont = IBM_Plex_Mono({
+  subsets: ["latin"],
+  variable: "--font-mono",
+  weight: ["400", "500", "600"],
+});
 
 
 export const metadata: Metadata = {
-  title: "LLM Security Sentinel",
-  description: "Full LLM security assessment stack with six attack agents, calibration, and replay."
+  title: "Sentinel AI",
+  description: "Autonomous AI red-teaming: six attack agents, human approval, replayable findings."
 };
 
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body>
-        <header className="site-nav">
-          <div className="site-nav-inner">
-            <a href="/" className="brand-mark">LLM Security Sentinel</a>
-            <nav className="button-row">
-              <a className="button secondary" href="/">New Assessment</a>
-              <a className="button secondary" href="/history">History</a>
-            </nav>
-          </div>
-        </header>
+    <html lang="en" className={`${sora.variable} ${monoFont.variable}`}>
+      <body className="font-sora antialiased">
+        <SiteNav />
         {children}
       </body>
     </html>

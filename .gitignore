@@ -16,3 +16,5 @@ evaluation/test-output/
 evaluation/tmp*/
 calibration-test-output/
 .claude/
+.env
+.run/

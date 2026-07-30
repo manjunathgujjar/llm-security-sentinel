@@ -66,6 +66,7 @@ async def stream_assessment(request: Request, assessment_id: str):
                     yield f"data: {json.dumps(event.payload)}\n\n"
             else:
                 idle_polls += 1
+                yield ": keep-alive\n\n"
             assessment = store.get_assessment(assessment_id)
             if assessment and assessment.status in {"complete", "failed", "aborted"} and idle_polls > 2:
                 break
